@@ -1,0 +1,728 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isIdVerifiedUser() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.idVerificationStatus == 'verified'
+        && exists(/databases/$(database)/documents/seekers/$(request.auth.uid))
+        && get(/databases/$(database)/documents/seekers/$(request.auth.uid)).data.isIdVerified == true;
+    }
+
+    function isEligibleForSwayamvar() {
+      return isIdVerifiedUser()
+        && get(/databases/$(database)/documents/seekers/$(request.auth.uid)).data.maritalStatus != 'Married'
+        && (!('marriageLocked' in get(/databases/$(database)/documents/seekers/$(request.auth.uid)).data)
+            || !get(/databases/$(database)/documents/seekers/$(request.auth.uid)).data.marriageLocked)
+        && (!('marriageSealId' in get(/databases/$(database)/documents/seekers/$(request.auth.uid)).data)
+            || get(/databases/$(database)/documents/seekers/$(request.auth.uid)).data.marriageSealId == '');
+    }
+
+    function isSwayamvarChatMember(swayamvarId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/swayamvars/$(swayamvarId))
+        && (
+          get(/databases/$(database)/documents/swayamvars/$(swayamvarId)).data.hostUid == request.auth.uid
+          || (
+            exists(/databases/$(database)/documents/swayamvars/$(swayamvarId)/participants/$(request.auth.uid))
+            && get(/databases/$(database)/documents/swayamvars/$(swayamvarId)/participants/$(request.auth.uid)).data.status == 'approved'
+          )
+        );
+    }
+
+    // --- Validation Blueprints (Pure/Static Only) ---
+    function isValidUserPrivateProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'verifiedMethod', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'phone', 'email', 'verifiedMethod',
+          'idVerificationStatus', 'idDocumentType', 'idVerificationHash', 'idVerifiedAt',
+          'verifiedAvatarPhoto', 'verifiedName', 'verifiedDob',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.verifiedMethod in ['google']
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 120))
+        && (!('idVerificationStatus' in data) || data.idVerificationStatus in ['unverified', 'verified'])
+        && (!('idDocumentType' in data) || (data.idDocumentType is string && data.idDocumentType in ['National ID Card', 'Passport', 'Aadhaar Card', 'Voter ID', 'Driver License', 'Government ID']))
+        && (!('idVerificationHash' in data) || (data.idVerificationHash is string && data.idVerificationHash.size() == 64 && data.idVerificationHash.matches('^[a-f0-9]{64}$')))
+        && (!('idVerifiedAt' in data) || data.idVerifiedAt is timestamp)
+        && (!('verifiedAvatarPhoto' in data) || (data.verifiedAvatarPhoto is string && data.verifiedAvatarPhoto.size() >= 20 && data.verifiedAvatarPhoto.size() <= 25000))
+        && (!('verifiedName' in data) || (data.verifiedName is string && data.verifiedName.size() >= 1 && data.verifiedName.size() <= 80))
+        && (!('verifiedDob' in data) || (data.verifiedDob is string && data.verifiedDob.size() == 10 && data.verifiedDob.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('idVerificationStatus' in data) || data.idVerificationStatus != 'verified' || ('idDocumentType' in data && 'idVerificationHash' in data && 'idVerifiedAt' in data))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeekerProfile(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'name', 'date', 'time', 'city',
+          'latitude', 'longitude', 'gender', 'maritalStatus',
+          'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'name', 'date', 'time', 'city',
+          'latitude', 'longitude', 'gender', 'maritalStatus',
+          'profilePhoto', 'isIdVerified', 'verifiedIdType',
+          'marriageLocked', 'marriageSealId', 'marriedPartnerUid', 'marriedPartnerName',
+          'isOnline', 'lastSeenAt',
+          'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string
+        && isValidId(data.ownerUid)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.date is string
+        && data.date.size() == 10
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.time is string
+        && data.time.size() == 5
+        && data.time.matches('^[0-9]{2}:[0-9]{2}$')
+        && data.city is string
+        && data.city.size() >= 1
+        && data.city.size() <= 120
+        && data.latitude is number
+        && data.latitude >= -90
+        && data.latitude <= 90
+        && data.longitude is number
+        && data.longitude >= -180
+        && data.longitude <= 180
+        && data.gender in ['Male', 'Female', 'Other']
+        && data.maritalStatus in ['Single', 'Married', 'Engaged', 'Divorced', 'Widowed']
+        && (!('profilePhoto' in data) || (data.profilePhoto is string && data.profilePhoto.size() <= 25000))
+        && (!('isIdVerified' in data) || data.isIdVerified is bool)
+        && (!('verifiedIdType' in data) || (data.verifiedIdType is string && data.verifiedIdType in ['National ID Card', 'Passport', 'Aadhaar Card', 'Voter ID', 'Driver License', 'Government ID']))
+        && (!('isIdVerified' in data) || !data.isIdVerified || 'verifiedIdType' in data)
+        && (!('marriageLocked' in data) || data.marriageLocked is bool)
+        && (!('marriageSealId' in data) || (data.marriageSealId is string && data.marriageSealId.size() <= 128))
+        && (!('marriedPartnerUid' in data) || (data.marriedPartnerUid is string && data.marriedPartnerUid.size() <= 128))
+        && (!('marriedPartnerName' in data) || (data.marriedPartnerName is string && data.marriedPartnerName.size() <= 80))
+        && (!('isOnline' in data) || data.isOnline is bool)
+        && (!('lastSeenAt' in data) || data.lastSeenAt is timestamp)
+        && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConnectionLink(data) {
+      return data.keys().hasAll(['fromUid', 'fromSeekerId', 'toSeekerId', 'toOwnerUid', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['fromUid', 'fromSeekerId', 'toSeekerId', 'toOwnerUid', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.fromUid)
+        && isValidId(data.fromSeekerId)
+        && isValidId(data.toSeekerId)
+        && isValidId(data.toOwnerUid)
+        && data.fromUid == data.fromSeekerId
+        && data.toSeekerId != data.fromSeekerId
+        && data.toOwnerUid != data.fromUid
+        && data.status in ['pending', 'connected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSwayamvarEvent(data) {
+      return data.keys().hasAll([
+          'hostUid', 'hostSeekerId', 'hostName', 'hostCity', 'hostGender', 'hostAge',
+          'title', 'status', 'startsAt', 'expiresAt', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hostUid', 'hostSeekerId', 'hostName', 'hostCity', 'hostGender', 'hostAge',
+          'hostPhoto', 'title', 'description', 'status', 'startsAt', 'expiresAt',
+          'varmalaTargetUid', 'varmalaTargetName', 'varmalaSentAt', 'varmalaAcceptedAt',
+          'visibility', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.hostUid)
+        && isValidId(data.hostSeekerId)
+        && data.hostUid == data.hostSeekerId
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80
+        && data.hostCity is string && data.hostCity.size() >= 1 && data.hostCity.size() <= 120
+        && data.hostGender in ['Male', 'Female', 'Other']
+        && data.hostAge is number && data.hostAge >= 18 && data.hostAge <= 120
+        && (!('hostPhoto' in data) || (data.hostPhoto is string && data.hostPhoto.size() <= 25000))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && data.status in ['active', 'varmala_sent', 'varmala_accepted', 'ended']
+        && data.startsAt is timestamp
+        && data.expiresAt is timestamp
+        && (!('varmalaTargetUid' in data) || (isValidId(data.varmalaTargetUid) && data.varmalaTargetUid != data.hostUid))
+        && (!('varmalaTargetName' in data) || (data.varmalaTargetName is string && data.varmalaTargetName.size() >= 1 && data.varmalaTargetName.size() <= 80))
+        && (!('varmalaSentAt' in data) || data.varmalaSentAt is timestamp)
+        && (!('varmalaAcceptedAt' in data) || data.varmalaAcceptedAt is timestamp)
+        && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSwayamvarParticipant(data) {
+      return data.keys().hasAll([
+          'uid', 'seekerId', 'swayamvarId', 'hostUid', 'name', 'city', 'gender',
+          'age', 'maritalStatus', 'compatibilityScore', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'seekerId', 'swayamvarId', 'hostUid', 'name', 'city', 'gender',
+          'age', 'maritalStatus', 'profilePhoto', 'compatibilityScore', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidId(data.seekerId)
+        && isValidId(data.swayamvarId)
+        && isValidId(data.hostUid)
+        && data.uid == data.seekerId
+        && data.uid != data.hostUid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 120
+        && data.gender in ['Male', 'Female', 'Other']
+        && data.age is number && data.age >= 18 && data.age <= 120
+        && data.maritalStatus in ['Single', 'Married', 'Engaged', 'Divorced', 'Widowed']
+        && (!('profilePhoto' in data) || (data.profilePhoto is string && data.profilePhoto.size() <= 25000))
+        && data.compatibilityScore is number && data.compatibilityScore >= 0 && data.compatibilityScore <= 100
+        && data.status in ['pending', 'approved', 'declined']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSwayamvarMessage(data) {
+      return data.keys().hasAll(['swayamvarId', 'hostUid', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'])
+        && data.keys().hasOnly(['swayamvarId', 'hostUid', 'senderUid', 'senderName', 'senderPhoto', 'senderRole', 'text', 'createdAt'])
+        && isValidId(data.swayamvarId)
+        && isValidId(data.hostUid)
+        && isValidId(data.senderUid)
+        && data.senderUid == request.auth.uid
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && (!('senderPhoto' in data) || (data.senderPhoto is string && data.senderPhoto.size() <= 25000))
+        && data.senderRole in ['host', 'participant']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSwayamvarMarriageSeal(data) {
+      return data.keys().hasAll([
+          'swayamvarId', 'hostUid', 'hostName', 'partnerUid', 'partnerName',
+          'status', 'sealedAt', 'cancellableUntil', 'hostKeepConfirmed',
+          'partnerKeepConfirmed', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'swayamvarId', 'hostUid', 'hostName', 'partnerUid', 'partnerName',
+          'status', 'sealedAt', 'cancellableUntil', 'hostKeepConfirmed',
+          'partnerKeepConfirmed', 'cancelledByUid', 'cancelledAt', 'lockedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.swayamvarId)
+        && isValidId(data.hostUid)
+        && isValidId(data.partnerUid)
+        && data.hostUid != data.partnerUid
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80
+        && data.partnerName is string && data.partnerName.size() >= 1 && data.partnerName.size() <= 80
+        && data.status in ['cooling_off', 'cancelled', 'locked']
+        && data.sealedAt is timestamp
+        && data.cancellableUntil is timestamp
+        && data.hostKeepConfirmed is bool
+        && data.partnerKeepConfirmed is bool
+        && (!('cancelledByUid' in data) || isValidId(data.cancelledByUid))
+        && (!('cancelledAt' in data) || data.cancelledAt is timestamp)
+        && (!('lockedAt' in data) || data.lockedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- /users/{userId}: Strictly Private PII & National ID Verification Proof ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser() && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserPrivateProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('idVerifiedAt' in incoming()) || incoming().idVerifiedAt == request.time);
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserPrivateProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'email', 'verifiedMethod', 'updatedAt'])
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['verifiedAvatarPhoto', 'verifiedName', 'verifiedDob', 'updatedAt'])
+            && 'verifiedAvatarPhoto' in incoming()
+            && 'verifiedName' in incoming()
+            && 'verifiedDob' in incoming()
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'idVerificationStatus', 'idDocumentType', 'idVerificationHash', 'idVerifiedAt',
+              'verifiedAvatarPhoto', 'verifiedName', 'verifiedDob', 'updatedAt'
+            ])
+            && 'verifiedAvatarPhoto' in incoming()
+            && 'verifiedName' in incoming()
+            && 'verifiedDob' in incoming()
+            && (!('idVerifiedAt' in incoming()) || incoming().idVerifiedAt == request.time)
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['idVerificationStatus', 'idDocumentType', 'idVerificationHash', 'idVerifiedAt', 'updatedAt'])
+            && (!('idVerifiedAt' in incoming()) || incoming().idVerifiedAt == request.time)
+          )
+        );
+      allow delete: if isValidId(userId) && isVerifiedUser() && isOwner(userId);
+    }
+
+    // --- /seekers/{seekerId}: Single ROHINI Profile Per Google Account (seekerId == uid) ---
+    match /seekers/{seekerId} {
+      allow get: if isValidId(seekerId)
+        && isVerifiedUser()
+        && (resource == null || existing().visibility == 'public' || isOwner(existing().ownerUid));
+      allow list: if isVerifiedUser() && resource.data.visibility == 'public';
+      allow create: if isValidId(seekerId)
+        && isVerifiedUser()
+        && seekerId == request.auth.uid
+        && incoming().ownerUid == request.auth.uid
+        && isValidSeekerProfile(incoming())
+        && 'profilePhoto' in incoming()
+        && incoming().profilePhoto is string
+        && incoming().profilePhoto.size() >= 20
+        && incoming().profilePhoto.size() <= 25000
+        && (!('marriageLocked' in incoming()) || !incoming().marriageLocked)
+        && (!('marriageSealId' in incoming()) || incoming().marriageSealId == '')
+        && (!('lastSeenAt' in incoming()) || incoming().lastSeenAt == request.time)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          !('isIdVerified' in incoming())
+          || !incoming().isIdVerified
+          || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.idVerificationStatus == 'verified'
+        );
+      allow update: if isValidId(seekerId)
+        && isVerifiedUser()
+        && isValidSeekerProfile(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            // Owner self-update (respects permanent marriageLock & active marriageSealId)
+            seekerId == request.auth.uid
+            && isOwner(existing().ownerUid)
+            && (
+              !('isIdVerified' in incoming())
+              || !incoming().isIdVerified
+              || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.idVerificationStatus == 'verified'
+            )
+            && (
+              (!('marriageLocked' in existing()) || !existing().marriageLocked)
+              || (
+                incoming().maritalStatus == existing().maritalStatus
+                && incoming().marriageLocked == true
+              )
+            )
+            && (
+              (!('marriageSealId' in existing()) || existing().marriageSealId == '')
+              || incoming().maritalStatus == existing().maritalStatus
+            )
+            && (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'name', 'date', 'time', 'city', 'latitude', 'longitude',
+                  'gender', 'maritalStatus', 'profilePhoto', 'visibility', 'updatedAt'
+                ])
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['profilePhoto']) || (incoming().profilePhoto is string && incoming().profilePhoto.size() >= 20 && incoming().profilePhoto.size() <= 25000))
+              ) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'isIdVerified', 'verifiedIdType', 'updatedAt'
+              ]) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'name', 'date', 'time', 'city', 'latitude', 'longitude',
+                  'gender', 'maritalStatus', 'profilePhoto', 'isIdVerified',
+                  'verifiedIdType', 'visibility', 'updatedAt'
+                ])
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['profilePhoto']) || (incoming().profilePhoto is string && incoming().profilePhoto.size() >= 20 && incoming().profilePhoto.size() <= 25000))
+              ) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'isOnline', 'lastSeenAt', 'updatedAt'
+                ])
+                && (!('lastSeenAt' in incoming()) || incoming().lastSeenAt == request.time)
+              )
+            )
+          ) || (
+            // Atomic Swayamvar Marriage Seal / 48h Cancel / Permanent Lock partner sync
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'maritalStatus', 'marriageLocked', 'marriageSealId',
+              'marriedPartnerUid', 'marriedPartnerName', 'updatedAt'
+            ])
+            && (!('marriageLocked' in existing()) || !existing().marriageLocked)
+            && (
+              (
+                // Establishing seal or locking marriage
+                'marriageSealId' in incoming()
+                && isValidId(incoming().marriageSealId)
+                && existsAfter(/databases/$(database)/documents/swayamvarMarriages/$(incoming().marriageSealId))
+                && (
+                  (
+                    getAfter(/databases/$(database)/documents/swayamvarMarriages/$(incoming().marriageSealId)).data.hostUid == seekerId
+                    && getAfter(/databases/$(database)/documents/swayamvarMarriages/$(incoming().marriageSealId)).data.partnerUid == request.auth.uid
+                  ) || (
+                    getAfter(/databases/$(database)/documents/swayamvarMarriages/$(incoming().marriageSealId)).data.partnerUid == seekerId
+                    && getAfter(/databases/$(database)/documents/swayamvarMarriages/$(incoming().marriageSealId)).data.hostUid == request.auth.uid
+                  ) || (
+                    seekerId == request.auth.uid
+                    && (
+                      getAfter(/databases/$(database)/documents/swayamvarMarriages/$(incoming().marriageSealId)).data.hostUid == request.auth.uid
+                      || getAfter(/databases/$(database)/documents/swayamvarMarriages/$(incoming().marriageSealId)).data.partnerUid == request.auth.uid
+                    )
+                  )
+                )
+                && getAfter(/databases/$(database)/documents/swayamvarMarriages/$(incoming().marriageSealId)).data.status in ['cooling_off', 'locked']
+                && incoming().maritalStatus == 'Married'
+                && incoming().marriageLocked == (getAfter(/databases/$(database)/documents/swayamvarMarriages/$(incoming().marriageSealId)).data.status == 'locked')
+              ) || (
+                // Cancelling within 48 hours
+                'marriageSealId' in existing()
+                && isValidId(existing().marriageSealId)
+                && existsAfter(/databases/$(database)/documents/swayamvarMarriages/$(existing().marriageSealId))
+                && getAfter(/databases/$(database)/documents/swayamvarMarriages/$(existing().marriageSealId)).data.status == 'cancelled'
+                && (
+                  getAfter(/databases/$(database)/documents/swayamvarMarriages/$(existing().marriageSealId)).data.hostUid == request.auth.uid
+                  || getAfter(/databases/$(database)/documents/swayamvarMarriages/$(existing().marriageSealId)).data.partnerUid == request.auth.uid
+                )
+                && (
+                  getAfter(/databases/$(database)/documents/swayamvarMarriages/$(existing().marriageSealId)).data.hostUid == seekerId
+                  || getAfter(/databases/$(database)/documents/swayamvarMarriages/$(existing().marriageSealId)).data.partnerUid == seekerId
+                )
+                && incoming().maritalStatus == 'Single'
+                && incoming().marriageLocked == false
+                && incoming().marriageSealId == ''
+                && incoming().marriedPartnerUid == ''
+                && incoming().marriedPartnerName == ''
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(seekerId)
+        && isVerifiedUser()
+        && isOwner(existing().ownerUid)
+        && (!('marriageLocked' in existing()) || !existing().marriageLocked)
+        && (!('marriageSealId' in existing()) || existing().marriageSealId == '');
+    }
+
+    // --- /connections/{connectionId}: Unforgeable Linked-Profile Connection Requests ---
+    match /connections/{connectionId} {
+      allow get: if isValidId(connectionId)
+        && isVerifiedUser()
+        && (resource == null || existing().fromUid == request.auth.uid || existing().toOwnerUid == request.auth.uid);
+      allow list: if isVerifiedUser()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toOwnerUid == request.auth.uid);
+      allow create: if isValidId(connectionId)
+        && isVerifiedUser()
+        && isValidConnectionLink(incoming())
+        && incoming().fromUid == request.auth.uid
+        && incoming().fromSeekerId == request.auth.uid
+        && connectionId == request.auth.uid + '__' + incoming().toSeekerId
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/seekers/$(request.auth.uid))
+        && exists(/databases/$(database)/documents/seekers/$(incoming().toSeekerId))
+        && incoming().toOwnerUid == get(/databases/$(database)/documents/seekers/$(incoming().toSeekerId)).data.ownerUid;
+      allow update: if isValidId(connectionId)
+        && isVerifiedUser()
+        && isValidConnectionLink(incoming())
+        && existing().toOwnerUid == request.auth.uid
+        && existing().status == 'pending'
+        && incoming().status == 'connected'
+        && incoming().fromUid == existing().fromUid
+        && incoming().fromSeekerId == existing().fromSeekerId
+        && incoming().toSeekerId == existing().toSeekerId
+        && incoming().toOwnerUid == existing().toOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(connectionId)
+        && isVerifiedUser()
+        && (existing().fromUid == request.auth.uid || existing().toOwnerUid == request.auth.uid);
+    }
+
+    // --- /swayamvars/{swayamvarId}: Whole-Day Verified-Only Swayamvar Events ---
+    match /swayamvars/{swayamvarId} {
+      allow get: if isValidId(swayamvarId)
+        && isVerifiedUser()
+        && (resource == null || existing().visibility == 'public');
+      allow list: if isVerifiedUser() && resource.data.visibility == 'public';
+      allow create: if isValidId(swayamvarId)
+        && isEligibleForSwayamvar()
+        && isValidSwayamvarEvent(incoming())
+        && incoming().hostUid == request.auth.uid
+        && incoming().hostSeekerId == request.auth.uid
+        && incoming().status == 'active'
+        && !('varmalaTargetUid' in incoming())
+        && !('varmalaTargetName' in incoming())
+        && !('varmalaSentAt' in incoming())
+        && !('varmalaAcceptedAt' in incoming())
+        && incoming().startsAt == request.time
+        && incoming().expiresAt > request.time
+        && incoming().expiresAt <= request.time + duration.value(25, 'h')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(swayamvarId)
+        && isVerifiedUser()
+        && isValidSwayamvarEvent(incoming())
+        && incoming().hostUid == existing().hostUid
+        && incoming().hostSeekerId == existing().hostSeekerId
+        && incoming().startsAt == existing().startsAt
+        && incoming().expiresAt == existing().expiresAt
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status in ['active', 'varmala_sent']
+        && (
+          (
+            // Action 1: Host sends ONE SINGLE Varmala to an approved participant
+            existing().hostUid == request.auth.uid
+            && existing().status == 'active'
+            && !('varmalaTargetUid' in existing())
+            && incoming().status == 'varmala_sent'
+            && 'varmalaTargetUid' in incoming()
+            && 'varmalaTargetName' in incoming()
+            && 'varmalaSentAt' in incoming()
+            && incoming().varmalaSentAt == request.time
+            && exists(/databases/$(database)/documents/swayamvars/$(swayamvarId)/participants/$(incoming().varmalaTargetUid))
+            && get(/databases/$(database)/documents/swayamvars/$(swayamvarId)/participants/$(incoming().varmalaTargetUid)).data.status == 'approved'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'varmalaTargetUid', 'varmalaTargetName', 'varmalaSentAt', 'updatedAt'
+            ])
+          ) || (
+            // Action 2: Selected Varmala recipient accepts Varmala (atomically creating marriage seal)
+            existing().status == 'varmala_sent'
+            && 'varmalaTargetUid' in existing()
+            && existing().varmalaTargetUid == request.auth.uid
+            && incoming().varmalaTargetUid == existing().varmalaTargetUid
+            && incoming().varmalaTargetName == existing().varmalaTargetName
+            && incoming().varmalaSentAt == existing().varmalaSentAt
+            && incoming().status == 'varmala_accepted'
+            && 'varmalaAcceptedAt' in incoming()
+            && incoming().varmalaAcceptedAt == request.time
+            && existsAfter(/databases/$(database)/documents/swayamvarMarriages/$(swayamvarId))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'varmalaAcceptedAt', 'updatedAt'
+            ])
+          ) || (
+            // Action 3: Host ends Swayamvar manually if still active without accepted Varmala
+            existing().hostUid == request.auth.uid
+            && existing().status == 'active'
+            && incoming().status == 'ended'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(swayamvarId)
+        && isVerifiedUser()
+        && existing().hostUid == request.auth.uid
+        && existing().status in ['active', 'ended'];
+
+      // --- /participants/{participantUid}: Join Requests (with Compatibility %) & Approved Chat Members ---
+      match /participants/{participantUid} {
+        allow get: if isValidId(swayamvarId)
+          && isValidId(participantUid)
+          && isVerifiedUser()
+          && (
+            resource == null
+            || existing().uid == request.auth.uid
+            || existing().hostUid == request.auth.uid
+            || existing().status == 'approved'
+          );
+        allow list: if isVerifiedUser()
+          && (
+            resource.data.uid == request.auth.uid
+            || resource.data.hostUid == request.auth.uid
+            || resource.data.status == 'approved'
+          );
+        allow create: if isValidId(swayamvarId)
+          && isValidId(participantUid)
+          && participantUid == request.auth.uid
+          && isEligibleForSwayamvar()
+          && isValidSwayamvarParticipant(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().seekerId == request.auth.uid
+          && incoming().swayamvarId == swayamvarId
+          && incoming().status == 'pending'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/swayamvars/$(swayamvarId))
+          && incoming().hostUid == get(/databases/$(database)/documents/swayamvars/$(swayamvarId)).data.hostUid
+          && get(/databases/$(database)/documents/swayamvars/$(swayamvarId)).data.status in ['active', 'varmala_sent']
+          && get(/databases/$(database)/documents/swayamvars/$(swayamvarId)).data.expiresAt > request.time;
+        allow update: if isValidId(swayamvarId)
+          && isValidId(participantUid)
+          && isVerifiedUser()
+          && isValidSwayamvarParticipant(incoming())
+          && existing().hostUid == request.auth.uid
+          && existing().status == 'pending'
+          && incoming().status in ['approved', 'declined']
+          && incoming().uid == existing().uid
+          && incoming().seekerId == existing().seekerId
+          && incoming().swayamvarId == existing().swayamvarId
+          && incoming().hostUid == existing().hostUid
+          && incoming().compatibilityScore == existing().compatibilityScore
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isValidId(swayamvarId)
+          && isValidId(participantUid)
+          && isVerifiedUser()
+          && (existing().uid == request.auth.uid || existing().hostUid == request.auth.uid);
+      }
+
+      // --- /messages/{messageId}: Common Chat Area for Host & Approved Participants ---
+      match /messages/{messageId} {
+        allow get: if isValidId(swayamvarId)
+          && isValidId(messageId)
+          && isSwayamvarChatMember(swayamvarId);
+        allow list: if isVerifiedUser()
+          && (
+            resource.data.hostUid == request.auth.uid
+            || (
+              exists(/databases/$(database)/documents/swayamvars/$(swayamvarId)/participants/$(request.auth.uid))
+              && get(/databases/$(database)/documents/swayamvars/$(swayamvarId)/participants/$(request.auth.uid)).data.status == 'approved'
+            )
+          );
+        allow create: if isValidId(swayamvarId)
+          && isValidId(messageId)
+          && isSwayamvarChatMember(swayamvarId)
+          && isValidSwayamvarMessage(incoming())
+          && incoming().swayamvarId == swayamvarId
+          && incoming().hostUid == get(/databases/$(database)/documents/swayamvars/$(swayamvarId)).data.hostUid
+          && (
+            (incoming().senderRole == 'host' && request.auth.uid == incoming().hostUid)
+            || (incoming().senderRole == 'participant' && request.auth.uid != incoming().hostUid)
+          )
+          && get(/databases/$(database)/documents/swayamvars/$(swayamvarId)).data.status in ['active', 'varmala_sent']
+          && get(/databases/$(database)/documents/swayamvars/$(swayamvarId)).data.expiresAt > request.time
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // --- /swayamvarMarriages/{sealId}: 48h Cancellation Period & Permanent Marriage Lock ---
+    match /swayamvarMarriages/{sealId} {
+      allow get: if isValidId(sealId)
+        && isVerifiedUser()
+        && (resource == null || existing().hostUid == request.auth.uid || existing().partnerUid == request.auth.uid);
+      allow list: if isVerifiedUser()
+        && (resource.data.hostUid == request.auth.uid || resource.data.partnerUid == request.auth.uid);
+      allow create: if isValidId(sealId)
+        && isVerifiedUser()
+        && isValidSwayamvarMarriageSeal(incoming())
+        && incoming().swayamvarId == sealId
+        && incoming().partnerUid == request.auth.uid
+        && incoming().status == 'cooling_off'
+        && incoming().hostKeepConfirmed == false
+        && incoming().partnerKeepConfirmed == false
+        && !('cancelledByUid' in incoming())
+        && !('cancelledAt' in incoming())
+        && !('lockedAt' in incoming())
+        && incoming().sealedAt == request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().cancellableUntil > request.time
+        && incoming().cancellableUntil <= request.time + duration.value(49, 'h')
+        && exists(/databases/$(database)/documents/swayamvars/$(sealId))
+        && get(/databases/$(database)/documents/swayamvars/$(sealId)).data.hostUid == incoming().hostUid
+        && get(/databases/$(database)/documents/swayamvars/$(sealId)).data.varmalaTargetUid == request.auth.uid
+        && get(/databases/$(database)/documents/swayamvars/$(sealId)).data.status == 'varmala_sent'
+        && getAfter(/databases/$(database)/documents/swayamvars/$(sealId)).data.status == 'varmala_accepted';
+      allow update: if isValidId(sealId)
+        && isVerifiedUser()
+        && isValidSwayamvarMarriageSeal(incoming())
+        && (existing().hostUid == request.auth.uid || existing().partnerUid == request.auth.uid)
+        && existing().status == 'cooling_off'
+        && incoming().swayamvarId == existing().swayamvarId
+        && incoming().hostUid == existing().hostUid
+        && incoming().hostName == existing().hostName
+        && incoming().partnerUid == existing().partnerUid
+        && incoming().partnerName == existing().partnerName
+        && incoming().sealedAt == existing().sealedAt
+        && incoming().cancellableUntil == existing().cancellableUntil
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            // Action 1: Either spouse cancels within 48 hours
+            request.time < existing().cancellableUntil
+            && incoming().status == 'cancelled'
+            && incoming().cancelledByUid == request.auth.uid
+            && incoming().cancelledAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'cancelledByUid', 'cancelledAt', 'updatedAt'
+            ])
+          ) || (
+            // Action 2: Host confirms keeping marriage (locks immediately if partner also confirmed)
+            request.auth.uid == existing().hostUid
+            && incoming().hostKeepConfirmed == true
+            && incoming().partnerKeepConfirmed == existing().partnerKeepConfirmed
+            && (
+              (existing().partnerKeepConfirmed && incoming().status == 'locked' && incoming().lockedAt == request.time
+                && incoming().diff(existing()).affectedKeys().hasOnly(['hostKeepConfirmed', 'status', 'lockedAt', 'updatedAt']))
+              || (!existing().partnerKeepConfirmed && incoming().status == 'cooling_off'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['hostKeepConfirmed', 'updatedAt']))
+            )
+          ) || (
+            // Action 3: Partner confirms keeping marriage (locks immediately if host also confirmed)
+            request.auth.uid == existing().partnerUid
+            && incoming().partnerKeepConfirmed == true
+            && incoming().hostKeepConfirmed == existing().hostKeepConfirmed
+            && (
+              (existing().hostKeepConfirmed && incoming().status == 'locked' && incoming().lockedAt == request.time
+                && incoming().diff(existing()).affectedKeys().hasOnly(['partnerKeepConfirmed', 'status', 'lockedAt', 'updatedAt']))
+              || (!existing().hostKeepConfirmed && incoming().status == 'cooling_off'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['partnerKeepConfirmed', 'updatedAt']))
+            )
+          ) || (
+            // Action 4: 48-hour cancellation window elapsed -> finalize permanent lock
+            request.time >= existing().cancellableUntil
+            && incoming().status == 'locked'
+            && incoming().lockedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lockedAt', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+  }
+}

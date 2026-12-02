@@ -1,0 +1,166 @@
+@import "tailwindcss";
+
+/* Custom Celestial Scrollbars matching DAIVA Akashvani Theme */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.7);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(6, 182, 212, 0.4);
+  border-radius: 9999px;
+  border: 1px solid rgba(165, 243, 252, 0.2);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(6, 182, 212, 0.75);
+}
+
+/* Firefox custom scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(6, 182, 212, 0.4) rgba(15, 23, 42, 0.7);
+}
+
+@keyframes rohini-laser-sweep {
+  0% {
+    transform: translateY(-10%);
+    opacity: 0.2;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(110%);
+    opacity: 0.2;
+  }
+}
+
+@keyframes rohini-orbit-cw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rohini-orbit-ccw {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+.rohini-laser {
+  animation: rohini-laser-sweep 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.rohini-orbit-cw {
+  animation: rohini-orbit-cw 8s linear infinite;
+}
+
+.rohini-orbit-ccw {
+  animation: rohini-orbit-ccw 12s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rohini-laser,
+  .rohini-orbit-cw,
+  .rohini-orbit-ccw {
+    animation: none;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.daiva-title-glow {
+  font-family: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
+  color: #f0f9ff;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
+  text-shadow: 0 0 6px rgba(56, 189, 248, 0.45);
+}
+
+@media (min-width: 640px) {
+  .daiva-title-glow {
+    text-shadow:
+      0 0 10px rgba(56, 189, 248, 0.55),
+      0 0 22px rgba(14, 165, 233, 0.3);
+  }
+}
+
+.rohini-subtitle-glow {
+  font-family: 'Sacramento', 'Brush Script MT', cursive;
+  color: #ffe2e6;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  -webkit-text-stroke: 0.45px rgba(255, 226, 230, 0.85);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-shadow:
+    0 0 8px rgba(251, 113, 133, 0.55),
+    0 0 18px rgba(244, 114, 182, 0.32);
+}
+
+.sudarshan-subtitle-glow {
+  font-family: 'Cinzel', Georgia, serif;
+  color: #fde68a;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  padding-left: 0.28em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
+  text-shadow: 0 0 7px rgba(251, 191, 36, 0.48);
+}
+
+@media (min-width: 640px) {
+  .sudarshan-subtitle-glow {
+    text-shadow:
+      0 0 9px rgba(251, 191, 36, 0.55),
+      0 0 20px rgba(217, 119, 6, 0.3);
+  }
+}
+
+.kundali-subtitle-glow {
+  font-family: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
+  color: #bae6fd;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  padding-left: 0.28em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
+  text-shadow: 0 0 7px rgba(56, 189, 248, 0.48);
+}
+
+.predictor-subtitle-glow {
+  font-family: 'Plus Jakarta Sans', 'Outfit', system-ui, sans-serif;
+  color: #c4b5fd;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  padding-left: 0.3em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
+  text-shadow: 0 0 8px rgba(167, 139, 250, 0.5);
+}

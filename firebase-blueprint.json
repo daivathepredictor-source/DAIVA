@@ -1,0 +1,639 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private authenticated user contact and National Identity verification proof isolated from public seeker directory.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Owner display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "description": "Private phone number (strictly owner-readable PII).",
+          "maxLength": 30
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Private email address (strictly owner-readable PII).",
+          "maxLength": 120
+        },
+        "verifiedMethod": {
+          "type": "string",
+          "enum": ["google"],
+          "description": "Authentication verification method used."
+        },
+        "idVerificationStatus": {
+          "type": "string",
+          "enum": ["unverified", "verified"],
+          "description": "National Identity card verification state stored privately for the owner."
+        },
+        "idDocumentType": {
+          "type": "string",
+          "enum": ["National ID Card", "Passport", "Aadhaar Card", "Voter ID", "Driver License", "Government ID"],
+          "description": "Generic category of the National Identity card submitted."
+        },
+        "idVerificationHash": {
+          "type": "string",
+          "description": "SHA-256 verification digest of the submitted National Identity document (raw image never persisted).",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "idVerifiedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when National ID verification completed."
+        },
+        "verifiedAvatarPhoto": {
+          "type": "string",
+          "description": "Face-verified avatar photo reference stored privately with Name and DOB for identity verification.",
+          "maxLength": 25000
+        },
+        "verifiedName": {
+          "type": "string",
+          "description": "Verified display name stored alongside avatar face reference.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "verifiedDob": {
+          "type": "string",
+          "description": "Verified birth date in YYYY-MM-DD format stored alongside avatar face reference.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "verifiedMethod", "createdAt", "updatedAt"]
+    },
+    "SeekerProfile": {
+      "title": "SeekerProfile",
+      "description": "Single ROHINI Vedic profile per Google account (doc ID equals ownerUid; zero private phone, email, or raw ID card PII).",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who owns this single linked profile.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Seeker display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "date": {
+          "type": "string",
+          "description": "Birth date in YYYY-MM-DD format for chart math.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "time": {
+          "type": "string",
+          "description": "Birth time in 24-hour HH:MM format for chart math.",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^[0-9]{2}:[0-9]{2}$"
+        },
+        "city": {
+          "type": "string",
+          "description": "Public location label shown on ROHINI profile cards.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Birth latitude in decimal degrees."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Birth longitude in decimal degrees."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["Male", "Female", "Other"],
+          "description": "Seeker gender."
+        },
+        "maritalStatus": {
+          "type": "string",
+          "enum": ["Single", "Married", "Engaged", "Divorced", "Widowed"],
+          "description": "Seeker marital status."
+        },
+        "profilePhoto": {
+          "type": "string",
+          "description": "Mandatory face-verified compressed avatar data URI or HTTPS image URL.",
+          "minLength": 20,
+          "maxLength": 25000
+        },
+        "isIdVerified": {
+          "type": "boolean",
+          "description": "Public badge indicating National Identity verification status (validated against /users/{uid})."
+        },
+        "verifiedIdType": {
+          "type": "string",
+          "enum": ["National ID Card", "Passport", "Aadhaar Card", "Voter ID", "Driver License", "Government ID"],
+          "description": "Generic verified ID category badge."
+        },
+        "marriageLocked": {
+          "type": "boolean",
+          "description": "True once Swayamvar marriage is permanently locked after confirmation or 48h cooling-off."
+        },
+        "marriageSealId": {
+          "type": "string",
+          "description": "Reference to active or locked SwayamvarMarriageSeal document ID.",
+          "maxLength": 128
+        },
+        "marriedPartnerUid": {
+          "type": "string",
+          "description": "UID of the sealed Swayamvar spouse.",
+          "maxLength": 128
+        },
+        "marriedPartnerName": {
+          "type": "string",
+          "description": "Display name of the sealed Swayamvar spouse.",
+          "maxLength": 80
+        },
+        "isOnline": {
+          "type": "boolean",
+          "description": "Whether the seeker currently has an active online session heartbeat."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the seeker's latest online/offline presence heartbeat."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "description": "Shared visibility flag enforced in list queries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "name",
+        "date",
+        "time",
+        "city",
+        "latitude",
+        "longitude",
+        "gender",
+        "maritalStatus",
+        "visibility",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SeekerConnectionLink": {
+      "title": "SeekerConnectionLink",
+      "description": "Unforgeable connection request/link sent strictly from the authenticated user's single linked profile.",
+      "type": "object",
+      "properties": {
+        "fromUid": {
+          "type": "string",
+          "description": "Auth UID of the user initiating the connection request.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "fromSeekerId": {
+          "type": "string",
+          "description": "Seeker profile ID of the sender (must equal fromUid).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "toSeekerId": {
+          "type": "string",
+          "description": "Document ID of the target seeker profile in /seekers.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "toOwnerUid": {
+          "type": "string",
+          "description": "Auth UID of the target seeker profile owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "connected"],
+          "description": "Connection request starts pending and becomes connected only when accepted by target owner."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["fromUid", "fromSeekerId", "toSeekerId", "toOwnerUid", "status", "createdAt", "updatedAt"]
+    },
+    "SwayamvarEvent": {
+      "title": "SwayamvarEvent",
+      "description": "Whole-day (24h) verified-only Swayamvar event hosted by a National ID verified seeker with single-Varmala selection.",
+      "type": "object",
+      "properties": {
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hostSeekerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "hostCity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "hostGender": {
+          "type": "string",
+          "enum": ["Male", "Female", "Other"]
+        },
+        "hostAge": {
+          "type": "number"
+        },
+        "hostPhoto": {
+          "type": "string",
+          "maxLength": 25000
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "varmala_sent", "varmala_accepted", "ended"]
+        },
+        "startsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "varmalaTargetUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "varmalaTargetName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "varmalaSentAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "varmalaAcceptedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "hostUid",
+        "hostSeekerId",
+        "hostName",
+        "hostCity",
+        "hostGender",
+        "hostAge",
+        "title",
+        "status",
+        "startsAt",
+        "expiresAt",
+        "visibility",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SwayamvarParticipant": {
+      "title": "SwayamvarParticipant",
+      "description": "Verified participant request/membership in a Swayamvar event including compatibility percentage.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "seekerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "swayamvarId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["Male", "Female", "Other"]
+        },
+        "age": {
+          "type": "number"
+        },
+        "maritalStatus": {
+          "type": "string",
+          "enum": ["Single", "Married", "Engaged", "Divorced", "Widowed"]
+        },
+        "profilePhoto": {
+          "type": "string",
+          "maxLength": 25000
+        },
+        "compatibilityScore": {
+          "type": "number",
+          "description": "Compatibility percentage (0-100) computed with the host profile."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "declined"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "seekerId",
+        "swayamvarId",
+        "hostUid",
+        "name",
+        "city",
+        "gender",
+        "age",
+        "maritalStatus",
+        "compatibilityScore",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SwayamvarMessage": {
+      "title": "SwayamvarMessage",
+      "description": "Real-time common chat message inside an active Swayamvar event.",
+      "type": "object",
+      "properties": {
+        "swayamvarId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "senderPhoto": {
+          "type": "string",
+          "maxLength": 25000
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["host", "participant"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "swayamvarId",
+        "hostUid",
+        "senderUid",
+        "senderName",
+        "senderRole",
+        "text",
+        "createdAt"
+      ]
+    },
+    "SwayamvarMarriageSeal": {
+      "title": "SwayamvarMarriageSeal",
+      "description": "Authoritative marriage seal created upon Varmala acceptance, supporting 48-hour cancellation and permanent profile locking.",
+      "type": "object",
+      "properties": {
+        "swayamvarId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "partnerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "partnerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["cooling_off", "cancelled", "locked"]
+        },
+        "sealedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "cancellableUntil": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "hostKeepConfirmed": {
+          "type": "boolean"
+        },
+        "partnerKeepConfirmed": {
+          "type": "boolean"
+        },
+        "cancelledByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "cancelledAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lockedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "swayamvarId",
+        "hostUid",
+        "hostName",
+        "partnerUid",
+        "partnerName",
+        "status",
+        "sealedAt",
+        "cancellableUntil",
+        "hostKeepConfirmed",
+        "partnerKeepConfirmed",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Owner-only private user account, PII, and National ID verification proof document."
+    },
+    "/seekers/{seekerId}": {
+      "schema": { "$ref": "#/entities/SeekerProfile" },
+      "description": "Shared ROHINI profile directory (strictly 1 document per Google account keyed by uid)."
+    },
+    "/connections/{connectionId}": {
+      "schema": { "$ref": "#/entities/SeekerConnectionLink" },
+      "description": "Unforgeable connection requests/edges sent strictly from the sender's single Google-linked profile."
+    },
+    "/swayamvars/{swayamvarId}": {
+      "schema": { "$ref": "#/entities/SwayamvarEvent" },
+      "description": "Whole-day (24h) verified-only Swayamvar events hosted by seekers."
+    },
+    "/swayamvars/{swayamvarId}/participants/{participantUid}": {
+      "schema": { "$ref": "#/entities/SwayamvarParticipant" },
+      "description": "Join requests (with compatibility percentage) and approved common chat members."
+    },
+    "/swayamvars/{swayamvarId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SwayamvarMessage" },
+      "description": "Common chat room messages for host and approved participants."
+    },
+    "/swayamvarMarriages/{sealId}": {
+      "schema": { "$ref": "#/entities/SwayamvarMarriageSeal" },
+      "description": "Marriage seal records enforcing 48-hour cancellation window and permanent profile locking."
+    }
+  }
+}

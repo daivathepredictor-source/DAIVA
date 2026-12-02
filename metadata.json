@@ -1,0 +1,10 @@
+{
+  "name": "DAIVA",
+  "description": "Futuristic Vedic astrolabe with concentric Nakshatra and Rashi rings, real-time planetary transits, Akashvani 5-minute recommendations, and Double QR Vimshottari Dasha encoding.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
